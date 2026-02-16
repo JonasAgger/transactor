@@ -126,7 +126,7 @@ impl<T: Sized> TypedAllocator<T> for ArenaPool<T> {
 impl<T> Drop for ArenaPool<T> {
     fn drop(&mut self) {
         println!("Arena: {}", std::any::type_name::<T>());
-        println!(" - Remainder:     {}", self.remainder);
+        println!(" - Space Left:    {}", self.remainder);
         println!(" - Allocations:   {}", self.allocations);
         println!(" - Deallocations: {}", self.deallocations);
     }

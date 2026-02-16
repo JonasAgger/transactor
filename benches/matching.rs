@@ -29,14 +29,15 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         b.iter(|| {
             me.place(
                 idx,
-                Price(100),
+                Price(110),
                 Quantity(100),
-                transactor::event::Side::Buy,
+                transactor::event::Side::Sell,
                 Quantity(0),
             );
             me.update(idx, None, Some(Quantity(50)));
             me.update(idx, Some(Price(150)), None);
             me.update(idx, None, Some(Quantity(150)));
+            me.update(idx, Some(Price(70)), None);
             me.delete(idx);
             idx += 1;
         });
