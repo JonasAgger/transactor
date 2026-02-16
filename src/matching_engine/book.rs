@@ -80,7 +80,7 @@ impl<OA: TypedAllocator<Order>, LA: TypedAllocator<Level>> Book<OA, LA> {
         level.price = price;
         level.side = side;
         level.quantity = Quantity::ZERO;
-        level.orders = VecDeque::new();
+        level.orders = VecDeque::with_capacity(16);
 
         levels.push(level);
 
