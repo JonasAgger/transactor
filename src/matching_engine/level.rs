@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, fmt::Display, ops::Deref, ptr::NonNull};
+use std::fmt::Display;
 
 use crate::{
     alloc::Handle,
@@ -10,31 +10,27 @@ use super::order::OrderRef;
 
 pub type LevelRef = Handle<Level>;
 
-#[derive(PartialEq, Eq)]
 pub struct Level {
     pub side: Side,
     pub price: Price,
     pub quantity: Quantity,
-    pub orders: VecDeque<OrderRef>,
+    pub orders: OrderList,
 }
 
 impl Level {
-    pub fn remove(&mut self, order_ref: OrderRef) {
-        let Some(idx) = self.orders.iter().position(|&x| x == order_ref) else {
-            return;
-        };
+    pub fn init(&mut self, price: Price, side: Side) {
+        self.price = price;
+        self.side = side;
+        self.quantity = Quantity::ZERO;
+        self.orders.init();
+    }
 
-        if idx == (self.orders.len() - 1) {
-            self.orders.pop_back();
-        } else if idx == 0 {
-            self.orders.pop_front();
-        } else {
-            self.orders.remove(idx);
-        }
+    pub fn remove(&mut self, order_ref: OrderRef) {
+        self.orders.remove(order_ref)
     }
 
     pub fn is_empty(&self) -> bool {
-        self.orders.is_empty()
+        self.orders.len() == 0
     }
 }
 
@@ -57,4 +53,49 @@ impl PartialOrd for Level {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
     }
+}
+
+impl PartialEq for Level {
+    fn eq(&self, other: &Self) -> bool {
+        self.side == other.side && self.price == other.price && self.quantity == other.quantity
+    }
+}
+
+impl Eq for Level {}
+
+pub struct OrderList {
+    head: Link,
+    len: usize,
+}
+
+impl OrderList {
+    fn init(&mut self) {
+        self.len = 0;
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn add(&mut self, order: OrderRef) {
+        if self.len == 0 {
+            self.head.curr = order;
+            self.len = 1;
+        } else {
+        }
+    }
+
+    pub fn remove(&mut self, order: OrderRef) {
+        if self.len == 1 && Handle::ptr_eq(&self.head.curr, &order) {
+            self.len = 0;
+        } else {
+            let mut idx = 0;
+            compile_error!("fix")
+        }
+    }
+}
+
+struct Link {
+    curr: OrderRef,
+    next: *const Link,
 }

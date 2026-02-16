@@ -10,7 +10,6 @@ use super::level::LevelRef;
 
 pub type OrderRef = Handle<Order>;
 
-#[derive(Eq)]
 pub struct Order {
     pub id: OrderId,
     // pub parent_id: Option<OrderId>, // Just keep initial id.

@@ -77,10 +77,7 @@ impl<OA: TypedAllocator<Order>, LA: TypedAllocator<Level>> Book<OA, LA> {
         }
 
         let mut level = self.level_alloc.alloc();
-        level.price = price;
-        level.side = side;
-        level.quantity = Quantity::ZERO;
-        level.orders = VecDeque::new();
+        level.init(price, side);
 
         levels.push(level);
 

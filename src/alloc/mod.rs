@@ -20,6 +20,12 @@ pub trait TypedAllocator<T: Sized> {
 
 pub struct Handle<T>(NonNull<T>);
 
+impl<T> Handle<T> {
+    pub fn ptr_eq(lhs: &Self, rhs: &Self) -> bool {
+        lhs.0.as_ptr() == rhs.0.as_ptr()
+    }
+}
+
 impl<T> Clone for Handle<T> {
     fn clone(&self) -> Self {
         Self(self.0.clone())
