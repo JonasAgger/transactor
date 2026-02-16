@@ -1,0 +1,25 @@
+[package]
+name = "transactor"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "transactor"
+
+[profile.release]
+debug = "line-tables-only"
+
+[dependencies]
+cli-table = "0.5.0"
+disruptor = "3.7.1"
+
+[dev-dependencies]
+criterion = "0.8.2"
+
+
+[[bench]]
+name = "matching"
+harness = false
+[profile.samply]
+inherits = "release"
+debug = true
