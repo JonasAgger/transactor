@@ -18,15 +18,18 @@ pub fn criterion_benchmark(c: &mut Criterion) {
         .build();
 
         let mut me = matching_engine::MatchingEngine::new(outgoing_band);
-        me.place(
-            0,
-            Price(100),
-            Quantity(100),
-            transactor::event::Side::Buy,
-            Quantity(0),
-        );
 
         b.iter(|| {
+            me.place(
+                idx,
+                Price(100),
+                Quantity(100),
+                transactor::event::Side::Buy,
+                Quantity(0),
+            );
+
+            idx += 1;
+
             me.place(
                 idx,
                 Price(110),
@@ -39,6 +42,7 @@ pub fn criterion_benchmark(c: &mut Criterion) {
             me.update(idx, None, Some(Quantity(150)));
             me.update(idx, Some(Price(70)), None);
             me.delete(idx);
+
             idx += 1;
         });
     });

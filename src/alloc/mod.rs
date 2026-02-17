@@ -24,6 +24,14 @@ impl<T> Handle<T> {
     pub fn ptr_eq(lhs: &Self, rhs: &Self) -> bool {
         lhs.0.as_ptr() == rhs.0.as_ptr()
     }
+
+    pub fn into_raw(self) -> *mut T {
+        self.0.as_ptr()
+    }
+
+    pub fn from_raw(ptr: *mut T) -> Self {
+        Self(unsafe { NonNull::new_unchecked(ptr) })
+    }
 }
 
 impl<T> Clone for Handle<T> {

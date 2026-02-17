@@ -1,9 +1,9 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 use crate::{
     alloc::TypedAllocator,
     event::Side,
-    types::{OrderId, Price, Quantity},
+    types::{OrderId, Price},
 };
 
 use super::{
@@ -54,7 +54,7 @@ impl<OA: TypedAllocator<Order>, LA: TypedAllocator<Level>> Book<OA, LA> {
 
         if let Some(level) = levels.iter().find(|&l| {
             // let level = l.as_ref();
-            !l.orders.is_empty()
+            !l.is_empty()
                 && match aggressor_side {
                     Side::Buy => l.price <= aggressor_price,
                     Side::Sell => l.price >= aggressor_price,

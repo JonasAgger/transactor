@@ -1,3 +1,4 @@
+use core::alloc;
 use std::alloc::Layout;
 use std::marker::PhantomData;
 use std::ptr::NonNull;
@@ -23,13 +24,15 @@ impl<T: Sized> ArenaPool<T> {
         let layout = Layout::new::<T>();
         let size = layout.pad_to_align().size();
 
+        let total = capacity * size;
+
         assert!(
             layout.size() > 0,
             "Only use ArenaPool for non Zero-Sized items"
         );
 
         Self {
-            buf: vec![0u8; capacity * size],
+            buf: vec![0u8; total],
             pos: 0,
             remainder: capacity,
             _marker: PhantomData,
@@ -122,15 +125,15 @@ impl<T: Sized> TypedAllocator<T> for ArenaPool<T> {
     }
 }
 
-#[cfg(debug_assertions)]
-impl<T> Drop for ArenaPool<T> {
-    fn drop(&mut self) {
-        println!("Arena: {}", std::any::type_name::<T>());
-        println!(" - Space Left:    {}", self.remainder);
-        println!(" - Allocations:   {}", self.allocations);
-        println!(" - Deallocations: {}", self.deallocations);
-    }
-}
+// #[cfg(debug_assertions)]
+// impl<T> Drop for ArenaPool<T> {
+//     fn drop(&mut self) {
+//         println!("Arena: {}", std::any::type_name::<T>());
+//         println!(" - Space Left:    {}", self.remainder);
+//         println!(" - Allocations:   {}", self.allocations);
+//         println!(" - Deallocations: {}", self.deallocations);
+//     }
+// }
 
 // BUF:
 // Item0, Item1, Item2...

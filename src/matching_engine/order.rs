@@ -56,6 +56,10 @@ impl Order {
         self.quantity = self.quantity - qty;
         self.filled = self.filled + qty;
     }
+
+    pub fn is_filled(&self) -> bool {
+        self.quantity == Quantity::ZERO
+    }
 }
 
 impl Display for Order {

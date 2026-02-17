@@ -20,6 +20,7 @@ pub struct MatchingEngine {
     book: Book<ArenaPool<Order>, ArenaPool<Level>>,
     seq: i64,
     deals: usize,
+    link_alloc: ArenaPool<level::Link>,
 }
 
 // impl Drop for MatchingEngine {
@@ -44,6 +45,7 @@ impl MatchingEngine {
             book: Book::new(),
             seq: 0,
             deals: 0,
+            link_alloc: ArenaPool::new(65565),
         }
     }
 
@@ -113,6 +115,10 @@ impl MatchingEngine {
             }
 
             quantity = self.match_order(quantity, price, id, &mut matched_level);
+
+            if matched_level.is_empty() {
+                self.book.reclaim_level(matched_level);
+            }
         }
 
         if quantity == Quantity::ZERO {
@@ -126,7 +132,7 @@ impl MatchingEngine {
 
         self.book.order_id.insert(id, order_ref);
 
-        level.orders.push_back(order_ref);
+        level.add(order_ref, &mut self.link_alloc);
         level.quantity = quantity + level.quantity;
 
         let execution_report = order_ref.into_execution_report();
@@ -141,7 +147,7 @@ impl MatchingEngine {
 
         let mut level = order_ref.level;
 
-        level.remove(order_ref);
+        level.remove(order_ref, &mut self.link_alloc);
         let execution_report = order_ref.into_delete_execution_report();
         self.out.publish(move |e| *e = execution_report);
 
@@ -167,15 +173,12 @@ impl MatchingEngine {
 
         let mut events = vec![];
 
-        while !level.orders.is_empty() && remainder > Quantity::ZERO {
-            let mut order = level.orders[0];
+        while !level.is_empty() && remainder > Quantity::ZERO {
+            let mut order = level.front();
 
             let trade_quantity;
 
             if order.quantity <= remainder {
-                level.orders.pop_front();
-                level.quantity = level.quantity - order.quantity;
-
                 trade_quantity = order.quantity;
 
                 order.fill(trade_quantity);
@@ -197,6 +200,13 @@ impl MatchingEngine {
                     crate::event::Side::Sell => (aggressor_id, order.id),
                 };
 
+                // Clean up fully filled order
+                level.remove(order, &mut self.link_alloc);
+                self.book.order_id.remove(&order.id);
+                events.push(order.into_delete_execution_report());
+                self.book.reclaim_order(order);
+                // Clean
+
                 // Push deal
                 events.push(Event::Deal(Deal {
                     buy: buy_id,
@@ -205,10 +215,11 @@ impl MatchingEngine {
                     quantity: trade_quantity,
                 }));
             } else {
-                level.quantity = level.quantity - remainder;
                 trade_quantity = remainder;
 
+                level.non_order_remove_fill(trade_quantity);
                 order.fill(trade_quantity);
+
                 events.push(order.into_execution_report());
 
                 // Push order update
@@ -250,55 +261,88 @@ impl MatchingEngine {
     }
 }
 
-fn print<OA, LA>(book: &Book<OA, LA>) {
-    let buys: Vec<_> = book.buy.iter().collect();
-    let sells: Vec<_> = book.sell.iter().collect();
+// fn print<OA, LA>(book: &Book<OA, LA>) {
+//     let buys: Vec<_> = book.buy.iter().collect();
+//     let sells: Vec<_> = book.sell.iter().collect();
 
-    let mut table = vec![];
+//     let mut table = vec![];
 
-    for i in 0..buys.len().max(sells.len()) {
-        let buy_level = buys.get(i); //.map(|x| unsafe { x.as_ref() });
-        let sell_level = sells.get(i); //.map(|x| unsafe { x.as_ref() });
+//     for i in 0..buys.len().max(sells.len()) {
+//         let buy_level = buys.get(i); //.map(|x| unsafe { x.as_ref() });
+//         let sell_level = sells.get(i); //.map(|x| unsafe { x.as_ref() });
 
-        if buy_level.is_none_or(|b| b.orders.is_empty())
-            && sell_level.is_none_or(|b| b.orders.is_empty())
-        {
-            continue;
-        }
+//         if buy_level.is_none_or(|b| b.is_empty()) && sell_level.is_none_or(|b| b.is_empty()) {
+//             continue;
+//         }
 
-        table.push(vec![
-            buy_level
-                .map(|&x| x.to_string().cell())
-                .unwrap_or("".cell()),
-            sell_level
-                .map(|x| x.to_string().cell())
-                .unwrap_or("".cell()),
-        ]);
+//         table.push(vec![
+//             buy_level
+//                 .map(|&x| x.to_string().cell())
+//                 .unwrap_or("".cell()),
+//             sell_level
+//                 .map(|x| x.to_string().cell())
+//                 .unwrap_or("".cell()),
+//         ]);
 
-        let order_len = buy_level
-            .map(|b| b.orders.len())
-            .unwrap_or_default()
-            .max(sell_level.map(|b| b.orders.len()).unwrap_or_default());
+//         let order_len = buy_level
+//             .map(|b| b.orders.len())
+//             .unwrap_or_default()
+//             .max(sell_level.map(|b| b.orders.len()).unwrap_or_default());
 
-        for i in 0..order_len {
-            let buy = buy_level.map(|b| b.orders.get(i)).flatten();
-            let sell = sell_level.map(|b| b.orders.get(i)).flatten();
+//         for i in 0..order_len {
+//             let buy = buy_level.map(|b| b.orders.get(i)).flatten();
+//             let sell = sell_level.map(|b| b.orders.get(i)).flatten();
 
-            table.push(vec![
-                buy.map(|x| x.to_string().cell())
-                    .unwrap_or("".cell())
-                    .justify(cli_table::format::Justify::Right),
-                sell.map(|x| x.to_string().cell())
-                    .unwrap_or("".cell())
-                    .justify(cli_table::format::Justify::Right),
-            ]);
-        }
+//             table.push(vec![
+//                 buy.map(|x| x.to_string().cell())
+//                     .unwrap_or("".cell())
+//                     .justify(cli_table::format::Justify::Right),
+//                 sell.map(|x| x.to_string().cell())
+//                     .unwrap_or("".cell())
+//                     .justify(cli_table::format::Justify::Right),
+//             ]);
+//         }
+//     }
+
+//     let table = table
+//         .table()
+//         .title(vec!["Buys".cell().bold(true), "Sells".cell().bold(true)])
+//         .bold(true);
+
+//     cli_table::print_stdout(table).unwrap();
+// }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test() {
+        let mut idx = 1;
+
+        let outgoing_band = disruptor::build_single_producer(
+            2048,
+            || Event::Delete(crate::event::Delete { id: 0 }),
+            disruptor::BusySpinWithSpinLoopHint,
+        )
+        .handle_events_with(|_, _, _| ())
+        .build();
+
+        let mut me = MatchingEngine::new(outgoing_band);
+
+        me.place(idx, Price(100), Quantity(100), Side::Buy, Quantity(0));
+
+        idx += 1;
+
+        me.place(idx, Price(110), Quantity(100), Side::Sell, Quantity(0));
+        me.update(idx, None, Some(Quantity(50)));
+        me.update(idx, Some(Price(150)), None);
+        me.update(idx, None, Some(Quantity(150)));
+        me.update(idx, Some(Price(70)), None);
+        me.delete(idx);
+
+        assert_eq!(me.deals, 1);
+        dbg!(me.book.order_id.keys());
+        assert_eq!(me.book.order_id.is_empty(), true);
     }
-
-    let table = table
-        .table()
-        .title(vec!["Buys".cell().bold(true), "Sells".cell().bold(true)])
-        .bold(true);
-
-    cli_table::print_stdout(table).unwrap();
 }
