@@ -1,14 +1,20 @@
-use core::alloc;
 use std::alloc::Layout;
 use std::marker::PhantomData;
 use std::ptr::NonNull;
 
 use crate::alloc::{Handle, TypedAllocator};
 
-/// A simple bump arena allocator.
-/// - Fast allocation (pointer bump)
-/// - No per-allocation free
-/// - `reset()` frees everything at once (logically)
+// BUF:
+// Item0, Item1, Item2...
+
+// dealloc(ptr)
+// ptr -> next;
+// self.pos = ptr;
+
+// alloc()
+// ptr = self.pos;
+// self.pos = ptr.read();
+
 pub struct ArenaPool<T> {
     buf: Vec<u8>,
     pos: usize,
@@ -22,7 +28,7 @@ impl<T: Sized> ArenaPool<T> {
     /// Create an arena with an initial capacity in bytes.
     pub fn new(capacity: usize) -> Self {
         let layout = Layout::new::<T>();
-        let size = layout.pad_to_align().size();
+        let size = layout.pad_to_align().size(); // Force alignment since we know size upfront.
 
         let total = capacity * size;
 
@@ -134,17 +140,6 @@ impl<T: Sized> TypedAllocator<T> for ArenaPool<T> {
 //         println!(" - Deallocations: {}", self.deallocations);
 //     }
 // }
-
-// BUF:
-// Item0, Item1, Item2...
-
-// dealloc(ptr)
-// ptr -> next;
-// self.pos = ptr;
-
-// alloc()
-// ptr = self.pos;
-// self.pos = ptr.read();
 
 #[cfg(test)]
 mod tests {
