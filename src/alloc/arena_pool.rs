@@ -167,6 +167,43 @@ mod tests {
         std::hint::black_box(order4);
     }
 
+    // BUG 2: When slot-0 is freed, self.pos is set to 0. If any other slot is then
+    // freed, dealloc writes self.pos (== 0) into that slot's body. next_idx reads 0
+    // and takes the sequential-bump branch, computing the same offset again on the
+    // next alloc. The same slot is therefore returned twice — double-allocation.
+    //
+    // Trace (32-byte Item, 4 slots at offsets 0/32/64/96, buf.len()=128):
+    //   dealloc(s3): writes 128 into buf[96]; pos=96, rem=1
+    //   dealloc(s0): writes 96 into buf[0];  pos=0,  rem=2   ← pos becomes 0
+    //   dealloc(s2): writes 0 into buf[64];  pos=64, rem=3   ← 0 stored in s2
+    //   alloc():     ptr=buf[64]; reads 0 → sequential=128-2*32=64; pos stays 64 → s2 ✓
+    //   alloc():     ptr=buf[64] again → same sequential calc → s2 a second time  ← BUG
+    //
+    // This test FAILS.
+    #[test]
+    fn free_list_not_corrupted_after_slot0_dealloc_with_pos_zero() {
+        type Item = [usize; 4]; // 32 bytes — wide enough to store the free-list usize
+
+        let mut pool: ArenaPool<Item> = ArenaPool::new(4);
+
+        let s0 = pool.alloc();
+        let _s1 = pool.alloc();
+        let s2 = pool.alloc();
+        let s3 = pool.alloc();
+
+        pool.dealloc(s3);
+        pool.dealloc(s0); // sets self.pos = 0
+        pool.dealloc(s2); // self.pos == 0 → writes 0 into s2 → chain broken
+
+        let a = pool.alloc(); // should return s2
+        let b = pool.alloc(); // should return s0, but returns s2 again
+
+        assert!(
+            !Handle::ptr_eq(&a, &b),
+            "double allocation: a and b both alias s2 (same slot returned twice)"
+        );
+    }
+
     #[test]
     fn can_return() {
         let mut arena = ArenaPool::<DummyOrder>::new(4);

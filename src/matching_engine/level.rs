@@ -143,3 +143,43 @@ pub struct Link {
 
 unsafe impl Sync for Link {}
 unsafe impl Send for Link {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::alloc::arena_pool::ArenaPool;
+
+    // BUG 1: OrderList::add never increments self.len in the else branch and never
+    // sets the new Link's curr field. This test FAILS — len stays at 1.
+    #[test]
+    fn order_list_len_correct_after_two_adds() {
+        let mut list = OrderList {
+            // head.curr is overwritten on the first add; only head.next matters here.
+            head: Link {
+                curr: unsafe {
+                    // A non-null, non-dereferenceable sentinel. We never read through it
+                    // in add() — it is only copied/overwritten.
+                    crate::alloc::Handle::from_raw(0x1 as *mut _)
+                },
+                next: std::ptr::null_mut(),
+            },
+            len: 0,
+        };
+
+        let mut link_pool: ArenaPool<Link> = ArenaPool::new(8);
+
+        // Two distinct fake-but-non-null order pointers backed by stack memory.
+        let mut storage = [0u8; 128];
+        let o1: OrderRef =
+            unsafe { crate::alloc::Handle::from_raw(storage.as_mut_ptr() as *mut _) };
+        let o2: OrderRef =
+            unsafe { crate::alloc::Handle::from_raw(storage.as_mut_ptr().add(64) as *mut _) };
+
+        list.add(o1, &mut link_pool);
+        assert_eq!(list.len(), 1);
+
+        list.add(o2, &mut link_pool);
+        // BUG: else branch does not increment len → still 1.
+        assert_eq!(list.len(), 2, "len should be 2 after adding two orders");
+    }
+}

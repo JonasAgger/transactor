@@ -316,19 +316,21 @@ impl MatchingEngine {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test() {
-        let mut idx = 1;
-
-        let outgoing_band = disruptor::build_single_producer(
+    fn make_outgoing() -> SingleProducer<Event, SingleConsumerBarrier> {
+        disruptor::build_single_producer(
             2048,
             || Event::Delete(crate::event::Delete { id: 0 }),
             disruptor::BusySpinWithSpinLoopHint,
         )
         .handle_events_with(|_, _, _| ())
-        .build();
+        .build()
+    }
 
-        let mut me = MatchingEngine::new(outgoing_band);
+    #[test]
+    fn test() {
+        let mut idx = 1;
+
+        let mut me = MatchingEngine::new(make_outgoing());
 
         me.place(idx, Price(100), Quantity(100), Side::Buy, Quantity(0));
 
@@ -344,5 +346,48 @@ mod tests {
         assert_eq!(me.deals, 1);
         dbg!(me.book.order_id.keys());
         assert_eq!(me.book.order_id.is_empty(), true);
+    }
+
+    // BUG 1: OrderList::add silently drops every order after the first at a price level.
+    // The else branch allocates a Link node but never sets Link.curr to the incoming order
+    // and never increments self.len. This test FAILS.
+    #[test]
+    fn two_orders_at_same_level_are_both_matched() {
+        let mut me = MatchingEngine::new(make_outgoing());
+
+        // Two buy orders resting at the same price.
+        me.place(1, Price(100), Quantity(50), Side::Buy, Quantity(0));
+        me.place(2, Price(100), Quantity(50), Side::Buy, Quantity(0));
+
+        // A sell that crosses the full combined quantity — should produce 2 deals.
+        me.place(3, Price(100), Quantity(100), Side::Sell, Quantity(0));
+
+        assert_eq!(me.deals, 2, "both buy orders should have been matched");
+        assert!(
+            me.book.order_id.is_empty(),
+            "no open orders should remain after full fill"
+        );
+    }
+
+    // BUG 5: match_level scans the sell Vec from index 0, which holds the *highest* ask
+    // (sells sorted descending). A buy aggressor therefore matches at the worst eligible
+    // price instead of the best ask. This test FAILS.
+    #[test]
+    fn price_time_priority_best_ask_matched_first() {
+        let mut me = MatchingEngine::new(make_outgoing());
+
+        me.place(1, Price(100), Quantity(50), Side::Sell, Quantity(0));
+        me.place(2, Price(90), Quantity(50), Side::Sell, Quantity(0));
+
+        // Buy that can fill exactly one level — must match at 90 (best ask).
+        me.place(3, Price(110), Quantity(50), Side::Buy, Quantity(0));
+
+        // sell@90 should have been consumed; sell@100 should remain.
+        assert_eq!(me.book.sell.len(), 1, "one sell level should remain");
+        assert_eq!(
+            me.book.sell[0].price,
+            Price(100),
+            "sell@90 (best ask) should have been consumed first, leaving sell@100"
+        );
     }
 }
