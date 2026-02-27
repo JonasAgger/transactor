@@ -12,6 +12,7 @@ debug = "line-tables-only"
 [dependencies]
 cli-table = "0.5.0"
 disruptor = "3.7.1"
+rustc-hash = "2"
 
 [dev-dependencies]
 criterion = "0.8.2"

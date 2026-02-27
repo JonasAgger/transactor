@@ -1,8 +1,11 @@
-use std::collections::HashMap;
+mod order_lookup;
+
+use rustc_hash::FxHashMap;
 
 use crate::{
     alloc::TypedAllocator,
     event::Side,
+    matching_engine::book::order_lookup::OrderLookup,
     types::{OrderId, Price},
 };
 
@@ -14,7 +17,7 @@ use super::{
 pub struct Book<OA, LA> {
     order_alloc: OA,
     level_alloc: LA,
-    pub(super) order_id: HashMap<OrderId, OrderRef>,
+    pub(super) order_id: OrderLookup,
     pub(super) buy: Vec<LevelRef>,
     pub(super) sell: Vec<LevelRef>,
 }
@@ -24,7 +27,7 @@ impl<OA: TypedAllocator<Order>, LA: TypedAllocator<Level>> Book<OA, LA> {
         Self {
             order_alloc: OA::new(65565),
             level_alloc: LA::new(65565),
-            order_id: HashMap::with_capacity(2048),
+            order_id: OrderLookup::new(),
             buy: Vec::with_capacity(64),
             sell: Vec::with_capacity(64),
         }

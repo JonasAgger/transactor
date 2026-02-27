@@ -3,6 +3,8 @@ mod level;
 mod order;
 mod utils;
 
+use std::mem::ManuallyDrop;
+
 use book::Book;
 use cli_table::{Cell, Style, Table};
 use disruptor::{Producer, Sequence, SingleConsumerBarrier, SingleProducer};
@@ -11,7 +13,7 @@ use level::Level;
 use crate::{
     alloc::arena_pool::ArenaPool,
     event::{Deal, Event, ExecutionReport, Side},
-    matching_engine::order::Order,
+    matching_engine::{level::Link, order::Order, utils::EventBatch},
     types::{OrderId, Price, Quantity},
 };
 
@@ -20,7 +22,8 @@ pub struct MatchingEngine {
     book: Book<ArenaPool<Order>, ArenaPool<Level>>,
     seq: i64,
     deals: usize,
-    link_alloc: ArenaPool<level::Link>,
+    link_alloc: ArenaPool<Link>,
+    event_batch: EventBatch,
 }
 
 // impl Drop for MatchingEngine {
@@ -46,6 +49,7 @@ impl MatchingEngine {
             seq: 0,
             deals: 0,
             link_alloc: ArenaPool::new(65565),
+            event_batch: EventBatch::new(),
         }
     }
 
@@ -72,7 +76,7 @@ impl MatchingEngine {
         new_price: Option<Price>,
         new_quantity: Option<Quantity>,
     ) {
-        let Some(mut order_ref) = self.book.order_id.get(&old_id).copied() else {
+        let Some(mut order_ref) = self.book.order_id.get(old_id) else {
             return;
         };
 
@@ -141,7 +145,7 @@ impl MatchingEngine {
     }
 
     pub fn delete(&mut self, id: OrderId) {
-        let Some(order_ref) = self.book.order_id.remove(&id) else {
+        let Some(order_ref) = self.book.order_id.remove(id) else {
             return;
         };
 
@@ -171,8 +175,6 @@ impl MatchingEngine {
 
         let mut remainder = aggressor_quantity;
 
-        let mut events = vec![];
-
         while !level.is_empty() && remainder > Quantity::ZERO {
             let mut order = level.front();
 
@@ -182,18 +184,19 @@ impl MatchingEngine {
                 trade_quantity = order.quantity;
 
                 order.fill(trade_quantity);
-                events.push(order.into_execution_report());
+                self.event_batch.insert(order.into_execution_report());
 
-                events.push(Event::ExecutionReport(ExecutionReport {
-                    id: aggressor_id,
-                    parent_id: None,
-                    price: aggressor_price,
-                    quantity: Quantity(remainder.0 - trade_quantity.0),
-                    side: level.side.invert(),
-                    total_quantity: aggressor_quantity,
-                    filled: aggressor_quantity - remainder,
-                    deleted: false,
-                }));
+                self.event_batch
+                    .insert(Event::ExecutionReport(ExecutionReport {
+                        id: aggressor_id,
+                        parent_id: None,
+                        price: aggressor_price,
+                        quantity: Quantity(remainder.0 - trade_quantity.0),
+                        side: level.side.invert(),
+                        total_quantity: aggressor_quantity,
+                        filled: aggressor_quantity - remainder,
+                        deleted: false,
+                    }));
 
                 let (buy_id, sell_id) = match level.side {
                     crate::event::Side::Buy => (order.id, aggressor_id),
@@ -202,13 +205,14 @@ impl MatchingEngine {
 
                 // Clean up fully filled order
                 level.remove(order, &mut self.link_alloc);
-                self.book.order_id.remove(&order.id);
-                events.push(order.into_delete_execution_report());
+                self.book.order_id.remove(order.id);
+                self.event_batch
+                    .insert(order.into_delete_execution_report());
                 self.book.reclaim_order(order);
                 // Clean
 
                 // Push deal
-                events.push(Event::Deal(Deal {
+                self.event_batch.insert(Event::Deal(Deal {
                     buy: buy_id,
                     sell: sell_id,
                     price: level.price,
@@ -220,19 +224,20 @@ impl MatchingEngine {
                 level.non_order_remove_fill(trade_quantity);
                 order.fill(trade_quantity);
 
-                events.push(order.into_execution_report());
+                self.event_batch.insert(order.into_execution_report());
 
                 // Push order update
-                events.push(Event::ExecutionReport(ExecutionReport {
-                    id: aggressor_id,
-                    parent_id: None,
-                    price: aggressor_price,
-                    quantity: Quantity::ZERO,
-                    side: level.side.invert(),
-                    total_quantity: aggressor_quantity,
-                    filled: aggressor_quantity,
-                    deleted: true,
-                }));
+                self.event_batch
+                    .insert(Event::ExecutionReport(ExecutionReport {
+                        id: aggressor_id,
+                        parent_id: None,
+                        price: aggressor_price,
+                        quantity: Quantity::ZERO,
+                        side: level.side.invert(),
+                        total_quantity: aggressor_quantity,
+                        filled: aggressor_quantity,
+                        deleted: true,
+                    }));
 
                 let (buy_id, sell_id) = match level.side {
                     crate::event::Side::Buy => (order.id, aggressor_id),
@@ -240,7 +245,7 @@ impl MatchingEngine {
                 };
 
                 // Push deal
-                events.push(Event::Deal(Deal {
+                self.event_batch.insert(Event::Deal(Deal {
                     buy: buy_id,
                     sell: sell_id,
                     price: level.price,
@@ -253,9 +258,13 @@ impl MatchingEngine {
             self.deals += 1;
         }
 
-        for event in events {
-            self.out.publish(move |e| *e = event);
-        }
+        self.out.batch_publish(self.event_batch.len(), |iter| {
+            for (idx, e) in iter.enumerate() {
+                *e = self.event_batch.get(idx)
+            }
+        });
+
+        self.event_batch.reset();
 
         remainder
     }
@@ -344,13 +353,9 @@ mod tests {
         me.delete(idx);
 
         assert_eq!(me.deals, 1);
-        dbg!(me.book.order_id.keys());
         assert_eq!(me.book.order_id.is_empty(), true);
     }
 
-    // BUG 1: OrderList::add silently drops every order after the first at a price level.
-    // The else branch allocates a Link node but never sets Link.curr to the incoming order
-    // and never increments self.len. This test FAILS.
     #[test]
     fn two_orders_at_same_level_are_both_matched() {
         let mut me = MatchingEngine::new(make_outgoing());
@@ -369,9 +374,6 @@ mod tests {
         );
     }
 
-    // BUG 5: match_level scans the sell Vec from index 0, which holds the *highest* ask
-    // (sells sorted descending). A buy aggressor therefore matches at the worst eligible
-    // price instead of the best ask. This test FAILS.
     #[test]
     fn price_time_priority_best_ask_matched_first() {
         let mut me = MatchingEngine::new(make_outgoing());
@@ -388,6 +390,25 @@ mod tests {
             me.book.sell[0].price,
             Price(100),
             "sell@90 (best ask) should have been consumed first, leaving sell@100"
+        );
+    }
+
+    #[test]
+    fn price_time_priority_best_bid_matched_first() {
+        let mut me = MatchingEngine::new(make_outgoing());
+
+        me.place(1, Price(110), Quantity(50), Side::Buy, Quantity(0));
+        me.place(2, Price(100), Quantity(50), Side::Buy, Quantity(0));
+
+        // Sell that can fill exactly one level — must match at 110 (best bid).
+        me.place(3, Price(90), Quantity(50), Side::Sell, Quantity(0));
+
+        // buy@110 should have been consumed; buy@100 should remain.
+        assert_eq!(me.book.buy.len(), 1, "one buy level should remain");
+        assert_eq!(
+            me.book.buy[0].price,
+            Price(100),
+            "buy@110 (best ask) should have been consumed first, leaving buy@100"
         );
     }
 }

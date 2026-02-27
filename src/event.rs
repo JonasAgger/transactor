@@ -1,6 +1,6 @@
 use crate::types::{OrderId, Price, Quantity};
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub enum Event {
     Place(Place),
     Update(Update),

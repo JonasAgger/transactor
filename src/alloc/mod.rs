@@ -1,4 +1,5 @@
 use std::{
+    fmt::{Debug, Display},
     ops::{Deref, DerefMut},
     ptr::NonNull,
 };
@@ -81,5 +82,19 @@ impl<T: Ord> Ord for Handle<T> {
         let lhs: &T = Deref::deref(other);
 
         rhs.cmp(lhs)
+    }
+}
+
+impl<T: Debug> Debug for Handle<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let inner: &T = self;
+        inner.fmt(f)
+    }
+}
+
+impl<T: Display> Display for Handle<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let inner: &T = self;
+        inner.fmt(f)
     }
 }
