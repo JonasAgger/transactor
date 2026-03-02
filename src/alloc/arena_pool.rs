@@ -91,6 +91,15 @@ impl<T: Sized> ArenaPool<T> {
         )
     }
 
+    pub fn zeroed(&mut self) -> Handle<T> {
+        let handle = self.alloc();
+        unsafe {
+            handle.0.write_bytes(0, 1);
+        }
+
+        handle
+    }
+
     pub fn dealloc(&mut self, ptr: Handle<T>) {
         self.remainder += 1;
         self.deallocations += 1;

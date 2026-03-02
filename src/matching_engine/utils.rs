@@ -11,7 +11,7 @@ pub(super) trait IntoEventWith<S> {
 }
 
 pub struct EventBatch {
-    event_batch: Box<[ManuallyDrop<Event>; 64]>,
+    event_batch: Box<[ManuallyDrop<Event>; 256]>,
     idx: usize,
 }
 

@@ -3,8 +3,6 @@ mod level;
 mod order;
 mod utils;
 
-use std::mem::ManuallyDrop;
-
 use book::Book;
 use cli_table::{Cell, Style, Table};
 use disruptor::{Producer, Sequence, SingleConsumerBarrier, SingleProducer};
@@ -53,6 +51,18 @@ impl MatchingEngine {
         }
     }
 
+    pub fn report(&self) -> String {
+        use std::fmt::Write;
+        let mut buf = String::new();
+        writeln!(&mut buf, "orders: {}", self.book.order_id.len()).unwrap();
+        writeln!(&mut buf, "buys: {}", self.book.buy.len()).unwrap();
+        writeln!(&mut buf, "sells: {}", self.book.sell.len()).unwrap();
+        writeln!(&mut buf, "self.arena: {}", self.link_alloc.used()).unwrap();
+        writeln!(&mut buf, "batch: {}", self.event_batch.len()).unwrap();
+
+        buf
+    }
+
     pub fn handle_event(&mut self, event: &Event, seq: Sequence, _end_of_batch: bool) {
         self.seq = seq;
         match event {
@@ -66,8 +76,6 @@ impl MatchingEngine {
             Event::Deal(_) => unreachable!(),
             Event::ExecutionReport(_) => unreachable!(),
         }
-
-        // print(&self.book);
     }
 
     pub fn update(

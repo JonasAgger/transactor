@@ -23,7 +23,8 @@ impl OrderList {
 
     pub fn add(&mut self, order: OrderRef, alloc: &mut ArenaPool<Link>) {
         if self.len == 0 {
-            let mut link = alloc.alloc();
+            // This needs to be zeroed to not act stupid here
+            let mut link = alloc.zeroed();
             link.order = order;
             self.head = link.into_raw();
 
@@ -35,7 +36,8 @@ impl OrderList {
                 curr = Handle::from_raw(curr.next);
             }
 
-            let mut next = alloc.alloc();
+            // This needs to be zeroed to not act stupid here
+            let mut next = alloc.zeroed();
             next.order = order;
             curr.next = next.into_raw();
             self.len += 1;
